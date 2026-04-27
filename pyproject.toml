@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "appsec-recon-framework"
+version = "0.1.0"
+description = "Lightweight AppSec reconnaissance framework with TCP scanning, web checks, fuzzing, and JSON reports."
+requires-python = ">=3.9"
+dependencies = ["requests>=2.31.0,<3", "urllib3<2"]
+
+[project.scripts]
+appsec-recon = "appsec_framework.cli:main"

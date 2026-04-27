@@ -1,10 +1,9 @@
-"""Report writers and console summaries."""
+"""Формирование отчетов для человека и для автоматизации."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Iterable
 
 from .models import ScanResult
 from .web import build_base_url, is_web_port
@@ -14,6 +13,7 @@ SEVERITY_ORDER = ("critical", "high", "medium", "low", "info")
 
 
 def write_json_report(result: ScanResult, output_path: str) -> None:
+    """Сохранить полный результат сканирования в machine-readable формате."""
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -23,6 +23,7 @@ def write_json_report(result: ScanResult, output_path: str) -> None:
 
 
 def write_markdown_report(result: ScanResult, output_path: str) -> None:
+    """Сохранить компактный Markdown-отчет для ручного просмотра."""
     output_file = Path(output_path)
     output_file.parent.mkdir(parents=True, exist_ok=True)
 
@@ -77,6 +78,12 @@ def write_markdown_report(result: ScanResult, output_path: str) -> None:
 
 
 def write_nuclei_targets(result: ScanResult, output_path: str) -> None:
+    """Сформировать список URL, который можно передать в Nuclei.
+
+    Сам запуск Nuclei оставлен вне Python-кода осознанно: так инструмент не
+    тянет внешнюю зависимость и может использоваться даже там, где Nuclei не
+    установлен.
+    """
     urls = []
     seen = set()
     for finding in result.open_ports:
@@ -93,6 +100,7 @@ def write_nuclei_targets(result: ScanResult, output_path: str) -> None:
 
 
 def print_summary(result: ScanResult, json_path: str) -> None:
+    """Вывести короткую сводку, чтобы результат был понятен без открытия JSON."""
     print("\n[*] Scan summary")
     print(f"    Open ports:       {len(result.open_ports)}")
     print(f"    Issues:           {len(result.issues)}")

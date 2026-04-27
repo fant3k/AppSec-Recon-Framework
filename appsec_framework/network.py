@@ -1,11 +1,16 @@
-"""TCP port scanning module."""
+"""TCP connect scanner.
+
+Модуль использует обычное TCP-подключение вместо raw sockets. Это менее
+гибко, чем SYN-scan, зато не требует root-прав и стабильно работает на
+Linux/macOS в учебных и CI-сценариях.
+"""
 
 from __future__ import annotations
 
 import socket
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
-from typing import Iterable, List
+from typing import Iterable, List, Optional
 
 from .models import PortFinding
 
@@ -22,7 +27,12 @@ def scan_targets(
     timeout: float,
     threads: int,
 ) -> List[PortFinding]:
-    """Scan a list of targets and return open TCP ports."""
+    """Просканировать набор целей и вернуть только открытые TCP-порты.
+
+    Потоки используются здесь не ради "ускорения любой ценой", а потому что
+    connect-scan в основном ждет сеть. Для портфолио-проекта это простой и
+    понятный способ показать базовую параллелизацию I/O-bound задач.
+    """
     findings: List[PortFinding] = []
     jobs = []
 
@@ -40,8 +50,12 @@ def scan_targets(
     return sorted(findings, key=lambda item: (item.target, item.port))
 
 
-def scan_port(target: str, port: int, timeout: float) -> PortFinding:
-    """Try to establish a TCP connection to a host:port."""
+def scan_port(target: str, port: int, timeout: float) -> Optional[PortFinding]:
+    """Попробовать TCP connect к `target:port`.
+
+    `None` означает закрытый/недоступный порт. Исключения не пробрасываются
+    выше, чтобы один нестабильный host не ломал весь запуск.
+    """
     try:
         with closing(socket.create_connection((target, port), timeout=timeout)):
             return PortFinding(target=target, port=port, service=service_name(port))
@@ -50,6 +64,7 @@ def scan_port(target: str, port: int, timeout: float) -> PortFinding:
 
 
 def service_name(port: int) -> str:
+    """Получить стандартное имя сервиса из локальной системной базы."""
     try:
         return socket.getservbyport(port, "tcp")
     except OSError:

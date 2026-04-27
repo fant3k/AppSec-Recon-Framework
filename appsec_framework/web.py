@@ -1,4 +1,9 @@
-"""AppSec-focused web checks for discovered HTTP services."""
+"""Веб-проверки, которые дополняют обычный port scan AppSec-контекстом.
+
+Здесь собраны недорогие active checks: они не пытаются эксплуатировать
+приложение глубоко, но помогают быстро найти типовые misconfiguration,
+которые часто встречаются на реальных внешних периметрах.
+"""
 
 from __future__ import annotations
 
@@ -14,21 +19,27 @@ from .models import DiscoveredPath, Issue
 
 try:
     import requests
-    from requests import Session
 
     try:
         from urllib3.exceptions import InsecureRequestWarning
 
+        # В разведке часто встречаются self-signed сертификаты. Warning
+        # отключается только для читаемости вывода; пользователь может включить
+        # строгую проверку сертификатов через --verify-tls.
         requests.packages.urllib3.disable_warnings(category=InsecureRequestWarning)
     except Exception:
         pass
 except ImportError:
     requests = None
-    Session = object
 
 
+# Набор web-портов держится явным списком: так отчет не пытается открывать
+# HTTP-сессию на каждом найденном TCP-сервисе вроде SSH или PostgreSQL.
 WEB_PORTS = {80, 81, 443, 3000, 5000, 8000, 8008, 8080, 8081, 8088, 8443, 8888, 9000}
 
+# Для sensitive paths одного HTTP 200 мало: некоторые приложения отдают
+# кастомную страницу ошибки с кодом 200. Поэтому у каждого пути есть несколько
+# сигнатур, которые повышают уверенность в finding.
 SENSITIVE_PATHS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
     "/.git/config": (
         "Exposed Git repository metadata",
@@ -83,12 +94,16 @@ SECRET_PATTERNS = {
 
 @dataclass
 class WebScanOutput:
+    """Результат проверки одного web-сервиса."""
+
     issues: List[Issue]
     discovered_paths: List[DiscoveredPath]
     errors: List[str]
 
 
 class ScriptParser(HTMLParser):
+    """Минимальный HTML-парсер для извлечения title и same-origin JS-файлов."""
+
     def __init__(self) -> None:
         super().__init__()
         self.scripts: List[str] = []
@@ -114,6 +129,8 @@ class ScriptParser(HTMLParser):
 
 
 class WebScanner:
+    """Координатор web-проверок для одного HTTP/HTTPS сервиса."""
+
     def __init__(
         self,
         timeout: float,
@@ -131,9 +148,15 @@ class WebScanner:
 
     @property
     def available(self) -> bool:
+        """Проверить, доступна ли зависимость requests."""
         return requests is not None
 
     def scan_service(self, target: str, port: int) -> WebScanOutput:
+        """Запустить все web-модули для найденного порта.
+
+        Сначала запрашивается главная страница. Она нужна сразу для нескольких
+        проверок: security headers, базовая доступность и сбор JS-файлов.
+        """
         if not self.available:
             return WebScanOutput(
                 issues=[],
@@ -165,6 +188,11 @@ class WebScanner:
         return WebScanOutput(issues, discovered_paths, errors)
 
     def _check_security_headers(self, target: str, base_url: str, response) -> List[Issue]:
+        """Проверить защитные HTTP-заголовки на базовом уровне.
+
+        Отсутствие заголовка не всегда является уязвимостью само по себе, но
+        это хороший сигнал для первичного hardening review.
+        """
         headers = response.headers
         issues: List[Issue] = []
         parsed = urlparse(base_url)
@@ -225,6 +253,7 @@ class WebScanner:
         return issues
 
     def _check_cors(self, target: str, base_url: str) -> List[Issue]:
+        """Проверить отражение недоверенного Origin в CORS-заголовках."""
         origin = "https://evil.example"
         try:
             response = self._get(base_url + "/", headers={"Origin": origin}, allow_redirects=False)
@@ -258,6 +287,7 @@ class WebScanner:
         return []
 
     def _check_sensitive_paths(self, target: str, base_url: str) -> List[Issue]:
+        """Проверить публикацию файлов и endpoints, которые часто забывают закрыть."""
         issues: List[Issue] = []
         for path, (title, severity, signatures) in SENSITIVE_PATHS.items():
             try:
@@ -275,6 +305,8 @@ class WebScanner:
             body = response.text[:8192]
             signature_hit = any(signature.lower() in body.lower() for signature in signatures)
             if not signature_hit and path not in {"/swagger.json"}:
+                # Если код 200 есть, но сигнатуры не совпали, finding остается,
+                # но severity снижается. Это уменьшает шум от кастомных 200-страниц.
                 severity = "medium" if severity in {"high", "critical"} else severity
 
             issues.append(
@@ -295,6 +327,11 @@ class WebScanner:
         return issues
 
     def _check_javascript_secrets(self, target: str, base_url: str, homepage_html: str) -> List[Issue]:
+        """Найти секретоподобные значения в HTML и same-origin JavaScript.
+
+        Значения в evidence намеренно редактируются: отчет должен помогать
+        расследованию, но не размножать секреты по логам и артефактам CI.
+        """
         parser = ScriptParser()
         parser.feed(homepage_html or "")
         script_urls = [urljoin(base_url + "/", src) for src in parser.scripts]
@@ -335,6 +372,7 @@ class WebScanner:
         return issues
 
     def _fuzz_paths(self, target: str, base_url: str) -> List[DiscoveredPath]:
+        """Перебрать словарь путей и отфильтровать вероятные false positives."""
         wordlist = load_wordlist(self.fuzz_wordlist, limit=self.fuzz_limit)
         if not wordlist:
             return []
@@ -342,6 +380,8 @@ class WebScanner:
         baseline_path = f"/__appsec_probe_{uuid.uuid4().hex}"
         baseline = None
         try:
+            # Baseline-запрос помогает отсеять приложения, которые возвращают
+            # одинаковую страницу "не найдено" с кодом 200 на любой путь.
             baseline = self._get(base_url + baseline_path, allow_redirects=False)
         except requests.RequestException:
             pass
@@ -375,6 +415,7 @@ class WebScanner:
         return discovered
 
     def _safe_get_text(self, url: str) -> str:
+        """Скачать JS-файл с ограничением размера и без падения всего скана."""
         try:
             response = self._get(url, headers={"Range": "bytes=0-200000"}, allow_redirects=True)
             if response.status_code >= 400:
@@ -387,6 +428,7 @@ class WebScanner:
             return ""
 
     def _get(self, url: str, **kwargs):
+        """Единая точка для HTTP GET, чтобы таймауты и TLS-настройки были одинаковыми."""
         return self.session.get(
             url,
             timeout=self.timeout,
@@ -397,10 +439,12 @@ class WebScanner:
 
 
 def is_web_port(port: int) -> bool:
+    """Определить, стоит ли запускать HTTP-проверки для найденного порта."""
     return port in WEB_PORTS
 
 
 def build_base_url(target: str, port: int) -> str:
+    """Собрать базовый URL с учетом схемы, IPv6 и стандартных портов."""
     scheme = "https" if port in {443, 8443} else "http"
     host = f"[{target}]" if ":" in target and not target.startswith("[") else target
     default_port = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
@@ -408,6 +452,7 @@ def build_base_url(target: str, port: int) -> str:
 
 
 def load_wordlist(path: Optional[str], limit: int) -> List[str]:
+    """Загрузить wordlist с поддержкой комментариев и лимита на размер."""
     if not path:
         return []
     wordlist_path = Path(path)
@@ -424,6 +469,7 @@ def load_wordlist(path: Optional[str], limit: int) -> List[str]:
 
 
 def _interesting_fuzz_response(response, baseline) -> bool:
+    """Решить, похож ли ответ fuzzing-запроса на существующий ресурс."""
     if response.status_code not in {200, 204, 301, 302, 307, 308, 401, 403}:
         return False
     if baseline is None:
@@ -434,17 +480,20 @@ def _interesting_fuzz_response(response, baseline) -> bool:
 
 
 def _extract_title(html: str) -> str:
+    """Извлечь title для удобства ручного анализа найденных страниц."""
     parser = ScriptParser()
     parser.feed(html or "")
     return " ".join(parser.title.split())[:120]
 
 
 def _origin(url: str) -> str:
+    """Вернуть origin в формате scheme://host[:port]."""
     parsed = urlparse(url)
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def _redacted_secret_evidence(pattern_name: str, match) -> str:
+    """Сформировать evidence без вывода полного секрета в отчет."""
     if pattern_name == "client_side_secret" and len(match.groups()) >= 2:
         key_name = match.group(1)
         value = match.group(2)

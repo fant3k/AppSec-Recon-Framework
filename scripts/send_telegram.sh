@@ -18,6 +18,9 @@ if ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
+# В Telegram отправляется только агрегированная статистика. Полный отчет может
+# содержать чувствительные URL и evidence, поэтому его лучше хранить локально
+# или в защищенном CI artifact storage.
 SUMMARY="$(python3 - "$REPORT" <<'PY'
 import json
 import sys

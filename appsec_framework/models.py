@@ -1,4 +1,9 @@
-"""Shared result models for the scanner."""
+"""Структуры данных, которые проходят через весь pipeline сканирования.
+
+Dataclass-модели здесь намеренно простые: их легко сериализовать в JSON,
+использовать в тестах и расширять новыми полями без жесткой привязки к
+конкретному формату отчета.
+"""
 
 from __future__ import annotations
 
@@ -8,11 +13,14 @@ from typing import Any, Dict, List, Optional
 
 
 def utc_now() -> str:
+    """Вернуть UTC timestamp в формате, удобном для JSON-отчетов."""
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 @dataclass
 class PortFinding:
+    """Открытый TCP-порт, найденный сетевым модулем."""
+
     target: str
     port: int
     service: str = "unknown"
@@ -21,6 +29,8 @@ class PortFinding:
 
 @dataclass
 class DiscoveredPath:
+    """Веб-путь, который выглядит существующим по результатам fuzzing."""
+
     target: str
     url: str
     status_code: int
@@ -31,6 +41,8 @@ class DiscoveredPath:
 
 @dataclass
 class Issue:
+    """Security finding с evidence и рекомендацией по исправлению."""
+
     id: str
     title: str
     severity: str
@@ -43,6 +55,8 @@ class Issue:
 
 @dataclass
 class ScanResult:
+    """Итоговый объект одного запуска сканера."""
+
     scanner: str
     started_at: str
     finished_at: Optional[str]
@@ -53,7 +67,9 @@ class ScanResult:
     errors: List[str] = field(default_factory=list)
 
     def finish(self) -> None:
+        """Зафиксировать время окончания после завершения всех модулей."""
         self.finished_at = utc_now()
 
     def to_dict(self) -> Dict[str, Any]:
+        """Преобразовать dataclass-дерево в обычный словарь для JSON."""
         return asdict(self)

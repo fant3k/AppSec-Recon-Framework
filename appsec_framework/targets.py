@@ -1,4 +1,8 @@
-"""Target and port parsing helpers."""
+"""Разбор целей и портов из CLI-аргументов.
+
+В этом модуле собрана валидация входных данных. Это снижает риск случайно
+запустить слишком широкий scan range и делает CLI-поведение предсказуемым.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +12,11 @@ from typing import Iterable, List, Optional
 
 
 def parse_ports(port_spec: str) -> List[int]:
-    """Parse a comma-separated port list with optional ranges."""
+    """Разобрать строку портов вида `80,443,8000-8010`.
+
+    Порты сортируются и дедуплицируются, чтобы downstream-модули не запускали
+    одинаковые проверки несколько раз.
+    """
     ports = set()
     for raw_part in port_spec.split(","):
         part = raw_part.strip()
@@ -37,7 +45,12 @@ def load_targets(
     targets_file: Optional[str],
     max_hosts: int,
 ) -> List[str]:
-    """Load targets from a positional argument, a file, or both."""
+    """Загрузить цели из CLI-аргумента и/или файла.
+
+    Поддержка обоих источников нужна для двух сценариев: ручной разовый запуск
+    по одному домену и автоматизированный pipeline, где список целей приходит
+    из внешнего инструмента вроде subfinder.
+    """
     raw_targets: List[str] = []
     if target:
         raw_targets.append(target)
@@ -59,6 +72,7 @@ def load_targets(
 
 
 def _expand_target(value: str, max_hosts: int) -> List[str]:
+    """Раскрыть CIDR в список host-адресов с защитным лимитом."""
     if "/" not in value:
         return [value]
 
@@ -80,6 +94,7 @@ def _expand_target(value: str, max_hosts: int) -> List[str]:
 
 
 def _dedupe(values: Iterable[str]) -> List[str]:
+    """Удалить дубликаты, сохранив порядок из входного списка."""
     seen = set()
     result = []
     for value in values:
@@ -90,5 +105,6 @@ def _dedupe(values: Iterable[str]) -> List[str]:
 
 
 def _validate_port(port: int) -> None:
+    """Отдельная проверка упрощает тестирование диапазона TCP-портов."""
     if port < 1 or port > 65535:
         raise ValueError(f"Invalid port: {port}")

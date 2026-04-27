@@ -9,6 +9,8 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 mkdir -p "${REPORT_DIR}"
 
+# Demo target запускается локально и завершается через trap. Так можно безопасно
+# проверить web-модули без внешних целей и без ручной остановки сервера.
 "${PYTHON_BIN}" examples/vulnerable_demo_server.py &
 SERVER_PID="$!"
 trap 'kill "${SERVER_PID}" >/dev/null 2>&1 || true' EXIT

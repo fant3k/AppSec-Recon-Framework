@@ -28,6 +28,9 @@ mkdir -p "${REPORT_DIR}"
 echo "[*] Enumerating subdomains for ${DOMAIN}"
 subfinder -d "${DOMAIN}" -silent > "${TARGETS_FILE}"
 
+# Python-сканер принимает обычный файл целей, поэтому subfinder остается
+# заменяемой частью pipeline: при необходимости сюда можно подать любой другой
+# источник доменов.
 echo "[*] Scanning targets from ${TARGETS_FILE}"
 python3 appsec_scan.py \
   --targets-file "${TARGETS_FILE}" \

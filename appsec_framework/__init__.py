@@ -1,3 +1,7 @@
-"""Lightweight AppSec reconnaissance framework."""
+"""Пакет AppSec Recon Framework.
+
+Версия хранится в одном месте, чтобы CLI, отчеты и packaging-метаданные
+ссылались на одинаковый идентификатор сборки.
+"""
 
 __version__ = "0.1.0"

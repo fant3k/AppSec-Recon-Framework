@@ -1,4 +1,8 @@
-"""Command-line interface for the AppSec scanner."""
+"""CLI-слой проекта.
+
+Вся логика запуска сведена сюда: аргументы командной строки, создание объекта
+результата, последовательный запуск сетевых и web-модулей, запись отчетов.
+"""
 
 from __future__ import annotations
 
@@ -23,6 +27,12 @@ DEFAULT_WORDLIST = str(Path(__file__).resolve().parent.parent / "wordlists" / "c
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Собрать argparse parser.
+
+    Значения по умолчанию выбраны консервативно: небольшой timeout, лимит на
+    CIDR и ограничение fuzzing-словаря защищают от случайно слишком шумного
+    запуска.
+    """
     parser = argparse.ArgumentParser(
         description="AppSec Recon Framework: TCP scanner + web misconfiguration checks + smart fuzzer",
     )
@@ -45,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    """Выполнить полный цикл сканирования и вернуть process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -83,6 +94,8 @@ def main(argv=None) -> int:
     result.open_ports = scan_targets(targets, ports, timeout=args.timeout, threads=args.threads)
 
     if args.web:
+        # Web-модули запускаются только по портам, которые действительно похожи
+        # на HTTP/HTTPS. Это делает результат чище и экономит время.
         web_ports = [finding for finding in result.open_ports if is_web_port(finding.port)]
         if web_ports:
             print(f"\n[*] Starting web AppSec checks on {len(web_ports)} service(s)...")

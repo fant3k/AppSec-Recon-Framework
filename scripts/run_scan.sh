@@ -18,6 +18,8 @@ NUCLEI_TARGETS="${REPORT_DIR}/nuclei_targets_${STAMP}.txt"
 
 mkdir -p "${REPORT_DIR}"
 
+# Wrapper фиксирует имена артефактов для одного запуска. Это удобно в demo и CI:
+# JSON, Markdown и список Nuclei targets всегда относятся к одному timestamp.
 python3 appsec_scan.py "${TARGET}" \
   --json-out "${JSON_OUT}" \
   --markdown-out "${MD_OUT}" \

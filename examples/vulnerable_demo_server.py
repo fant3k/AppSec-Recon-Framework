@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
-"""Local intentionally vulnerable HTTP service for scanner demos."""
+"""Локальный уязвимый HTTP-сервис для демонстрации сканера.
+
+Сервис специально содержит несколько fake findings: открытый `.env`,
+доступный `.git/config`, небезопасный CORS и секретоподобную строку в JS.
+Такой стенд позволяет показывать проект без сканирования чужих систем.
+"""
 
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 class DemoHandler(BaseHTTPRequestHandler):
+    """Минимальный HTTP handler с намеренно небезопасными ответами."""
+
     server_version = "DemoVulnHTTP/0.1"
 
     def do_GET(self):
+        """Вернуть один из заранее подготовленных demo endpoints."""
         routes = {
             "/": self.home,
             "/.env": self.env_file,
@@ -26,6 +34,7 @@ class DemoHandler(BaseHTTPRequestHandler):
         self.wfile.write(body.encode("utf-8"))
 
     def log_message(self, fmt, *args):
+        """Отключить стандартный access log, чтобы вывод demo был читаемым."""
         return
 
     def home(self):
@@ -72,6 +81,10 @@ class DemoHandler(BaseHTTPRequestHandler):
 
 
 def main():
+    """Запустить demo-сервер на localhost.
+
+    Порт можно переопределить через DEMO_PORT, если 8088 уже занят.
+    """
     host = "127.0.0.1"
     port = int(os.environ.get("DEMO_PORT", "8088"))
     server = HTTPServer((host, port), DemoHandler)

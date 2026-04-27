@@ -4,6 +4,12 @@ from appsec_framework.targets import load_targets, parse_ports
 
 
 class TargetParsingTests(unittest.TestCase):
+    """Проверки парсинга входных данных CLI.
+
+    Эти тесты закрывают не security findings, а safety controls: корректный
+    разбор портов и защиту от случайного запуска по слишком большой сети.
+    """
+
     def test_parse_ports_supports_ranges(self):
         self.assertEqual(parse_ports("80,443,8000-8002"), [80, 443, 8000, 8001, 8002])
 

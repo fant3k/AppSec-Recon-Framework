@@ -8,11 +8,20 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
 
 # Reports
-reports/
-*.json
-*.md
+reports/*
+!reports/.gitkeep
+
+# Local scanner artifacts
+*.sarif
+*.log
 
 # OS
 .DS_Store
@@ -22,5 +31,6 @@ reports/
 .cursor/
 .idea/
 
-# Logs
-*.log
+# Local environment
+.env
+.env.*

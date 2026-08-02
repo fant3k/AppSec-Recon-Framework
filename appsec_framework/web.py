@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -33,9 +34,12 @@ except ImportError:
     requests = None
 
 
-# Набор web-портов держится явным списком: так отчет не пытается открывать
-# HTTP-сессию на каждом найденном TCP-сервисе вроде SSH или PostgreSQL.
+# Список используется только для диагностического сообщения: protocol probing
+# выполняется на каждом открытом порту, включая нестандартные.
 WEB_PORTS = {80, 81, 443, 3000, 5000, 8000, 8008, 8080, 8081, 8088, 8443, 8888, 9000}
+TLS_FIRST_PORTS = {443, 4443, 8443, 9443}
+MAX_RESPONSE_BYTES = 512 * 1024
+MAX_JAVASCRIPT_BYTES = 200 * 1024
 
 # Для sensitive paths одного HTTP 200 мало: некоторые приложения отдают
 # кастомную страницу ошибки с кодом 200. Поэтому у каждого пути есть несколько
@@ -99,6 +103,9 @@ class WebScanOutput:
     issues: List[Issue]
     discovered_paths: List[DiscoveredPath]
     errors: List[str]
+    base_url: Optional[str] = None
+    status_code: Optional[int] = None
+    server: str = ""
 
 
 class ScriptParser(HTMLParser):
@@ -138,13 +145,20 @@ class WebScanner:
         fuzz_wordlist: Optional[str],
         fuzz_limit: int,
         skip_fuzz: bool,
+        request_delay: float = 0.05,
     ) -> None:
         self.timeout = timeout
         self.verify_tls = verify_tls
         self.fuzz_wordlist = fuzz_wordlist
         self.fuzz_limit = fuzz_limit
         self.skip_fuzz = skip_fuzz
+        self.request_delay = request_delay
+        self._request_count = 0
         self.session = requests.Session() if requests else None
+        if self.session:
+            self.session.headers.update(
+                {"User-Agent": "AppSec-Recon-Framework/1.0 authorized-security-scan"}
+            )
 
     @property
     def available(self) -> bool:
@@ -164,18 +178,24 @@ class WebScanner:
                 errors=["Python package 'requests' is not installed. Run: pip install -r requirements.txt"],
             )
 
-        base_url = build_base_url(target, port)
         issues: List[Issue] = []
         discovered_paths: List[DiscoveredPath] = []
         errors: List[str] = []
 
-        try:
-            homepage = self._get(base_url + "/", allow_redirects=True)
-        except requests.RequestException as exc:
-            return WebScanOutput([], [], [f"{base_url}: {exc}"])
+        base_url, homepage = self._probe_http_service(target, port)
+        if not base_url or homepage is None:
+            errors = [f"{target}:{port}: HTTP(S) probe failed"] if is_web_port(port) else []
+            return WebScanOutput([], [], errors)
 
         if homepage.status_code >= 500:
-            return WebScanOutput([], [], [f"{base_url}: HTTP {homepage.status_code} on homepage"])
+            return WebScanOutput(
+                [],
+                [],
+                [f"{base_url}: HTTP {homepage.status_code} on homepage"],
+                base_url=base_url,
+                status_code=homepage.status_code,
+                server=homepage.headers.get("Server", ""),
+            )
 
         issues.extend(self._check_security_headers(target, base_url, homepage))
         issues.extend(self._check_cors(target, base_url))
@@ -185,7 +205,26 @@ class WebScanner:
         if not self.skip_fuzz and self.fuzz_wordlist:
             discovered_paths.extend(self._fuzz_paths(target, base_url))
 
-        return WebScanOutput(issues, discovered_paths, errors)
+        return WebScanOutput(
+            issues,
+            discovered_paths,
+            errors,
+            base_url=base_url,
+            status_code=homepage.status_code,
+            server=homepage.headers.get("Server", ""),
+        )
+
+    def _probe_http_service(self, target: str, port: int):
+        """Определить HTTP(S) по протоколу, а не только по номеру порта."""
+        for base_url in candidate_base_urls(target, port):
+            try:
+                # Redirects не следуем автоматически: Location может вывести
+                # scanner за подтвержденный scope на другой origin.
+                response = self._get(base_url + "/", allow_redirects=False)
+            except requests.RequestException:
+                continue
+            return base_url, response
+        return None, None
 
     def _check_security_headers(self, target: str, base_url: str, response) -> List[Issue]:
         """Проверить защитные HTTP-заголовки на базовом уровне.
@@ -304,10 +343,10 @@ class WebScanner:
 
             body = response.text[:8192]
             signature_hit = any(signature.lower() in body.lower() for signature in signatures)
-            if not signature_hit and path not in {"/swagger.json"}:
-                # Если код 200 есть, но сигнатуры не совпали, finding остается,
-                # но severity снижается. Это уменьшает шум от кастомных 200-страниц.
-                severity = "medium" if severity in {"high", "critical"} else severity
+            if not signature_hit:
+                # HTTP 200 без ожидаемой сигнатуры считается soft-404 или
+                # страницей логина, а не подтвержденной утечкой.
+                continue
 
             issues.append(
                 Issue(
@@ -417,25 +456,58 @@ class WebScanner:
     def _safe_get_text(self, url: str) -> str:
         """Скачать JS-файл с ограничением размера и без падения всего скана."""
         try:
-            response = self._get(url, headers={"Range": "bytes=0-200000"}, allow_redirects=True)
-            if response.status_code >= 400:
+            response = self._get(
+                url,
+                headers={"Range": f"bytes=0-{MAX_JAVASCRIPT_BYTES - 1}"},
+                allow_redirects=False,
+                max_bytes=MAX_JAVASCRIPT_BYTES,
+            )
+            if response.status_code >= 300:
                 return ""
             content_type = response.headers.get("Content-Type", "")
             if "javascript" not in content_type and not url.lower().endswith(".js"):
                 return ""
-            return response.text[:200000]
+            return response.text[:MAX_JAVASCRIPT_BYTES]
         except requests.RequestException:
             return ""
 
-    def _get(self, url: str, **kwargs):
-        """Единая точка для HTTP GET, чтобы таймауты и TLS-настройки были одинаковыми."""
-        return self.session.get(
+    def _get(self, url: str, max_bytes: int = MAX_RESPONSE_BYTES, **kwargs):
+        """Выполнить bounded GET с общей задержкой и лимитом ответа."""
+        if self._request_count and self.request_delay:
+            time.sleep(self.request_delay)
+        self._request_count += 1
+        response = self.session.get(
             url,
             timeout=self.timeout,
             verify=self.verify_tls,
             headers=kwargs.pop("headers", None),
+            stream=True,
             **kwargs,
         )
+        declared_length = response.headers.get("Content-Length")
+        if declared_length:
+            try:
+                too_large = int(declared_length) > max_bytes
+            except ValueError:
+                too_large = False
+            if too_large:
+                response.close()
+                raise requests.RequestException(
+                    f"Response exceeds {max_bytes} byte safety limit"
+                )
+        chunks = []
+        received = 0
+        for chunk in response.iter_content(chunk_size=16 * 1024):
+            received += len(chunk)
+            if received > max_bytes:
+                response.close()
+                raise requests.RequestException(
+                    f"Response exceeds {max_bytes} byte safety limit"
+                )
+            chunks.append(chunk)
+        response._content = b"".join(chunks)
+        response._content_consumed = True
+        return response
 
 
 def is_web_port(port: int) -> bool:
@@ -449,6 +521,17 @@ def build_base_url(target: str, port: int) -> str:
     host = f"[{target}]" if ":" in target and not target.startswith("[") else target
     default_port = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
     return f"{scheme}://{host}" if default_port else f"{scheme}://{host}:{port}"
+
+
+def candidate_base_urls(target: str, port: int) -> List[str]:
+    """Вернуть HTTP/HTTPS кандидаты с наиболее вероятной схемой первой."""
+    host = f"[{target}]" if ":" in target and not target.startswith("[") else target
+    schemes = ("https", "http") if port in TLS_FIRST_PORTS else ("http", "https")
+    urls = []
+    for scheme in schemes:
+        default_port = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+        urls.append(f"{scheme}://{host}" if default_port else f"{scheme}://{host}:{port}")
+    return urls
 
 
 def load_wordlist(path: Optional[str], limit: int) -> List[str]:

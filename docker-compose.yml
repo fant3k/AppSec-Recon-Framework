@@ -1,0 +1,32 @@
+services:
+  demo:
+    build: .
+    entrypoint: ["python", "examples/vulnerable_demo_server.py"]
+    environment:
+      DEMO_HOST: 0.0.0.0
+      DEMO_PORT: 8088
+    ports:
+      - "127.0.0.1:8088:8088"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/', timeout=1)"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  scanner:
+    build: .
+    profiles: ["tools"]
+    depends_on:
+      demo:
+        condition: service_healthy
+    volumes:
+      - ./reports:/app/reports
+    command:
+      - demo
+      - --ports
+      - "8088"
+      - --acknowledge-authorization
+      - --json-out
+      - reports/docker-demo.json
+      - --markdown-out
+      - reports/docker-demo.md

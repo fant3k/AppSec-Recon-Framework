@@ -28,6 +28,17 @@ class PortFinding:
 
 
 @dataclass
+class WebService:
+    """Подтвержденный HTTP(S)-сервис на открытом TCP-порту."""
+
+    target: str
+    port: int
+    base_url: str
+    status_code: int
+    server: str = ""
+
+
+@dataclass
 class DiscoveredPath:
     """Веб-путь, который выглядит существующим по результатам fuzzing."""
 
@@ -50,6 +61,7 @@ class Issue:
     url: str
     evidence: str
     recommendation: str
+    confidence: str = "confirmed"
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -62,6 +74,7 @@ class ScanResult:
     finished_at: Optional[str]
     options: Dict[str, Any]
     open_ports: List[PortFinding] = field(default_factory=list)
+    web_services: List[WebService] = field(default_factory=list)
     issues: List[Issue] = field(default_factory=list)
     discovered_paths: List[DiscoveredPath] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)

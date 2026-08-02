@@ -9,6 +9,7 @@ fi
 
 DOMAIN="$1"
 shift
+SAFE_DOMAIN="$(printf '%s' "${DOMAIN}" | tr -c 'A-Za-z0-9._-' '_')"
 
 if ! command -v subfinder >/dev/null 2>&1; then
   echo "[-] subfinder is not installed."
@@ -18,10 +19,10 @@ fi
 
 STAMP="$(date -u +%Y%m%d_%H%M%S)"
 REPORT_DIR="reports"
-TARGETS_FILE="${REPORT_DIR}/subdomains_${DOMAIN}_${STAMP}.txt"
-JSON_OUT="${REPORT_DIR}/scan_${DOMAIN}_${STAMP}.json"
-MD_OUT="${REPORT_DIR}/scan_${DOMAIN}_${STAMP}.md"
-NUCLEI_TARGETS="${REPORT_DIR}/nuclei_targets_${DOMAIN}_${STAMP}.txt"
+TARGETS_FILE="${REPORT_DIR}/subdomains_${SAFE_DOMAIN}_${STAMP}.txt"
+JSON_OUT="${REPORT_DIR}/scan_${SAFE_DOMAIN}_${STAMP}.json"
+MD_OUT="${REPORT_DIR}/scan_${SAFE_DOMAIN}_${STAMP}.md"
+NUCLEI_TARGETS="${REPORT_DIR}/nuclei_targets_${SAFE_DOMAIN}_${STAMP}.txt"
 
 mkdir -p "${REPORT_DIR}"
 
@@ -37,6 +38,7 @@ python3 appsec_scan.py \
   --json-out "${JSON_OUT}" \
   --markdown-out "${MD_OUT}" \
   --nuclei-targets "${NUCLEI_TARGETS}" \
+  --acknowledge-authorization \
   "$@"
 
 if [[ -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_CHAT_ID:-}" ]]; then

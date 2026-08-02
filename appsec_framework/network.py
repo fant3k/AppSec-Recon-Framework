@@ -10,6 +10,7 @@ from __future__ import annotations
 import socket
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
+from itertools import islice, product
 from typing import Iterable, List, Optional
 
 from .models import PortFinding
@@ -26,6 +27,7 @@ def scan_targets(
     ports: Iterable[int],
     timeout: float,
     threads: int,
+    batch_multiplier: int = 4,
 ) -> List[PortFinding]:
     """Просканировать набор целей и вернуть только открытые TCP-порты.
 
@@ -34,18 +36,22 @@ def scan_targets(
     понятный способ показать базовую параллелизацию I/O-bound задач.
     """
     findings: List[PortFinding] = []
-    jobs = []
-
     with ThreadPoolExecutor(max_workers=threads) as executor:
-        for target in targets:
-            for port in ports:
-                jobs.append(executor.submit(scan_port, target, port, timeout))
-
-        for future in as_completed(jobs):
-            finding = future.result()
-            if finding:
-                findings.append(finding)
-                print(f"[+] {finding.target:30} tcp/{finding.port:<5} {finding.service}")
+        work = product(targets, ports)
+        batch_size = max(threads, threads * batch_multiplier)
+        while True:
+            batch = list(islice(work, batch_size))
+            if not batch:
+                break
+            jobs = [
+                executor.submit(scan_port, target, port, timeout)
+                for target, port in batch
+            ]
+            for future in as_completed(jobs):
+                finding = future.result()
+                if finding:
+                    findings.append(finding)
+                    print(f"[+] {finding.target:30} tcp/{finding.port:<5} {finding.service}")
 
     return sorted(findings, key=lambda item: (item.target, item.port))
 

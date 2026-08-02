@@ -85,7 +85,7 @@ def main():
 
     Порт можно переопределить через DEMO_PORT, если 8088 уже занят.
     """
-    host = "127.0.0.1"
+    host = os.environ.get("DEMO_HOST", "127.0.0.1")
     port = int(os.environ.get("DEMO_PORT", "8088"))
     server = HTTPServer((host, port), DemoHandler)
     print(f"Demo vulnerable app listening on http://{host}:{port}")

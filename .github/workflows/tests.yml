@@ -1,0 +1,33 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install the packaged CLI
+        run: python -m pip install .
+      - name: Check dependency consistency
+        run: python -m pip check
+      - name: Verify installed command
+        run: appsec-recon --version
+      - name: Run unit and local integration tests
+        run: python -B -m unittest discover -s tests -v
+      - name: Compile Python sources
+        run: PYTHONPYCACHEPREFIX=/tmp/appsec_recon_pycache python -m compileall -q appsec_framework examples

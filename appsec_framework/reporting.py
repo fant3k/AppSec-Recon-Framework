@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 from .models import ScanResult
-from .web import build_base_url, is_web_port
 
 
 SEVERITY_ORDER = ("critical", "high", "medium", "low", "info")
@@ -33,6 +32,7 @@ def write_markdown_report(result: ScanResult, output_path: str) -> None:
         f"- Started: `{result.started_at}`",
         f"- Finished: `{result.finished_at}`",
         f"- Open ports: `{len(result.open_ports)}`",
+        f"- Web services: `{len(result.web_services)}`",
         f"- Issues: `{len(result.issues)}`",
         f"- Discovered paths: `{len(result.discovered_paths)}`",
         "",
@@ -86,10 +86,8 @@ def write_nuclei_targets(result: ScanResult, output_path: str) -> None:
     """
     urls = []
     seen = set()
-    for finding in result.open_ports:
-        if not is_web_port(finding.port):
-            continue
-        url = build_base_url(finding.target, finding.port)
+    for service in result.web_services:
+        url = service.base_url
         if url not in seen:
             urls.append(url)
             seen.add(url)
@@ -103,6 +101,7 @@ def print_summary(result: ScanResult, json_path: str) -> None:
     """Вывести короткую сводку, чтобы результат был понятен без открытия JSON."""
     print("\n[*] Scan summary")
     print(f"    Open ports:       {len(result.open_ports)}")
+    print(f"    Web services:     {len(result.web_services)}")
     print(f"    Issues:           {len(result.issues)}")
     print(f"    Discovered paths: {len(result.discovered_paths)}")
 

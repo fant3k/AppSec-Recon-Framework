@@ -14,6 +14,8 @@ CLI-инструмент для контролируемой первичной 
 > явным разрешением на тестирование. Для любой non-loopback цели требуется
 > флаг `--acknowledge-authorization`.
 
+![Локальная демонстрация AppSec Recon Framework](docs/assets/terminal-demo.png)
+
 ## Возможности
 
 - TCP connect scan без root-прав;

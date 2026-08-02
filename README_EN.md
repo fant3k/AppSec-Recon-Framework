@@ -14,6 +14,8 @@ discovery and structured reporting.
 > explicit authorization. Every non-loopback scan requires the
 > `--acknowledge-authorization` flag.
 
+![AppSec Recon Framework localhost demo](docs/assets/terminal-demo.png)
+
 ## Capabilities
 
 - non-root TCP connect scanning;
